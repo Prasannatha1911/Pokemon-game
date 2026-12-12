@@ -146,6 +146,33 @@ class SoundEngine {
     this.playTone(554.37, 0.2, 'sine', v, 0.08);
   }
 
+  public playGlassHit(shatter = false): void {
+    const v = 0.11 * this.settings.sfxVolume;
+    this.playTone(shatter ? 1400 : 980, shatter ? 0.25 : 0.12, 'triangle', v, 0, shatter ? 320 : 520);
+    this.playTone(shatter ? 1900 : 1280, shatter ? 0.3 : 0.1, 'sine', v * 0.7, 0.04, 420);
+    if (shatter) {
+      this.playTone(180, 0.22, 'sawtooth', v * 0.55, 0, 55);
+    }
+  }
+
+  public playSwordSlash(): void {
+    const v = 0.1 * this.settings.sfxVolume;
+    this.playTone(1150, 0.18, 'sawtooth', v * 0.55, 0, 190);
+    this.playTone(680, 0.12, 'triangle', v * 0.8, 0.02, 240);
+  }
+
+  public playGearTurn(): void {
+    const v = 0.09 * this.settings.sfxVolume;
+    this.playTone(320, 0.12, 'square', v * 0.4, 0, 440);
+    this.playTone(640, 0.18, 'sine', v * 0.7, 0.05);
+  }
+
+  public playIgnite(): void {
+    const v = 0.09 * this.settings.sfxVolume;
+    this.playTone(440, 0.18, 'sine', v, 0, 660);
+    this.playTone(659.25, 0.28, 'triangle', v * 0.7, 0.06, 880);
+  }
+
   public setTheme(theme: AreaId | 'birthday' | 'title'): void {
     if (this.currentTheme === theme && this.musicTimer !== null) return;
     this.currentTheme = theme;

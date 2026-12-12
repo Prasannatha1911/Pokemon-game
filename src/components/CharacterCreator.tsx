@@ -9,9 +9,16 @@ import {
   OUTFIT_STYLES,
   STARTER_OPTIONS,
 } from '../data/worldData';
-import { TrainerProfile } from '../types/game';
+import { HatStyleId, TrainerProfile } from '../types/game';
 import { PokemonBadgeSvg } from './PokemonBadgeSvg';
 import { TrainerAvatarSvg } from './TrainerAvatarSvg';
+
+const HAT_OPTIONS: { id: HatStyleId; label: string }[] = [
+  { id: 'cap', label: 'Trainer Cap' },
+  { id: 'beanie', label: 'Beanie' },
+  { id: 'sunhat', label: 'Sun Hat' },
+  { id: 'none', label: 'No Hat' },
+];
 
 interface CharacterCreatorProps {
   initialProfile: TrainerProfile;
@@ -21,15 +28,25 @@ interface CharacterCreatorProps {
 }
 
 export function CharacterCreator({ initialProfile, mode, onSave, onCancel }: CharacterCreatorProps) {
-  const [profile, setProfile] = useState<TrainerProfile>({ ...initialProfile });
+  const [profile, setProfile] = useState<TrainerProfile>(() => ({
+    ...initialProfile,
+    name: mode === 'create' ? '' : initialProfile.name,
+    hatStyle: initialProfile.hatStyle || 'cap',
+  }));
+  const [nameError, setNameError] = useState('');
 
   const update = <K extends keyof TrainerProfile>(key: K, value: TrainerProfile[K]) => {
+    if (key === 'name' && nameError) setNameError('');
     setProfile((prev) => ({ ...prev, [key]: value }));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanedName = profile.name.trim() || 'Iru';
+    const cleanedName = profile.name.trim();
+    if (!cleanedName) {
+      setNameError('Please enter your trainer name to begin.');
+      return;
+    }
     onSave({ ...profile, name: cleanedName });
   };
 
@@ -69,7 +86,7 @@ export function CharacterCreator({ initialProfile, mode, onSave, onCancel }: Cha
               </div>
 
               <h3 className="font-display text-xl sm:text-2xl font-semibold text-slate-50">
-                {profile.name.trim() || 'Iru'}
+                {profile.name.trim() || 'Your Name'}
               </h3>
               <p className="text-xs text-amber-300/90 mt-1">
                 Starter: {STARTER_OPTIONS.find((s) => s.id === profile.starterId)?.name}
@@ -122,11 +139,19 @@ export function CharacterCreator({ initialProfile, mode, onSave, onCancel }: Cha
                   id="trainer-name"
                   type="text"
                   maxLength={24}
+                  required
                   value={profile.name}
                   onChange={(e) => update('name', e.target.value)}
                   placeholder="Enter your name"
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 focus:border-amber-400 focus:outline-none text-sm text-slate-100"
+                  className={`w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border focus:outline-none text-sm text-slate-100 ${
+                    nameError
+                      ? 'border-rose-400 focus:border-rose-400'
+                      : 'border-slate-700 focus:border-amber-400'
+                  }`}
                 />
+                {nameError && (
+                  <p className="text-[11px] text-rose-300 mt-1">{nameError}</p>
+                )}
               </div>
               <div>
                 <label htmlFor="trainer-bio" className="block text-xs font-medium text-slate-300 mb-1.5">
@@ -215,6 +240,27 @@ export function CharacterCreator({ initialProfile, mode, onSave, onCancel }: Cha
                     />
                   ))}
                 </div>
+              </div>
+            </div>
+
+            {/* Hat / Cap Style */}
+            <div>
+              <span className="block text-xs font-medium text-slate-300 mb-2">Trainer Hat / Cap</span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {HAT_OPTIONS.map((ht) => (
+                  <button
+                    key={ht.id}
+                    type="button"
+                    onClick={() => update('hatStyle', ht.id)}
+                    className={`py-2 px-3 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                      (profile.hatStyle || 'cap') === ht.id
+                        ? 'bg-amber-400/15 border-amber-400 text-amber-100'
+                        : 'bg-slate-950/60 border-slate-800 hover:border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {ht.label}
+                  </button>
+                ))}
               </div>
             </div>
 

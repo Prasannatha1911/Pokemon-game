@@ -14,7 +14,60 @@ export const IMAGE_ASSETS = {
   letterSunset: '/src/assets/images/letter_starry_sunset_1797095827514.jpg',
   arceusSanctuary: '/src/assets/images/arceus_sanctuary_banner_1797095827946.jpg',
   certificateSeal: '/src/assets/images/certificate_seal_emblem_1797095826997.jpg',
+  bgLab: '/src/assets/images/bg_mewtwo_lab_1797096772053.jpg',
+  bgForest: '/src/assets/images/bg_zoroark_forest_1797096771954.jpg',
+  bgTemple: '/src/assets/images/bg_dialga_temple_1797096773982.jpg',
+  bgRuins: '/src/assets/images/bg_lucario_ruins_1797096772358.jpg',
+  bgLake: '/src/assets/images/bg_psyduck_lake_1797096773205.jpg',
 };
+
+export const AREA_BACKGROUNDS: Record<AreaId, string> = {
+  lab: IMAGE_ASSETS.bgLab,
+  forest: IMAGE_ASSETS.bgForest,
+  temple: IMAGE_ASSETS.bgTemple,
+  ruins: IMAGE_ASSETS.bgRuins,
+  lake: IMAGE_ASSETS.bgLake,
+  celestial: IMAGE_ASSETS.arceusSanctuary,
+};
+
+export const SPRITE_ASSETS: Record<string, string> = {
+  trainer: '/src/assets/images/sprite_trainer_anime_1797097242281.jpg',
+  mewtwo: '/src/assets/images/sprite_mewtwo_anime_1797097244543.jpg',
+  zoroark: '/src/assets/images/sprite_zoroark_anime_1797097244719.jpg',
+  dialga: '/src/assets/images/sprite_dialga_anime_1797097244328.jpg',
+  lucario: '/src/assets/images/sprite_lucario_anime_1797097244015.jpg',
+  psyduck: '/src/assets/images/sprite_psyduck_anime_1797097244141.jpg',
+};
+
+export interface LevelInfo {
+  level: number;
+  currentXp: number;
+  nextLevelXp: number;
+  progressPct: number;
+  title: string;
+}
+
+export function getLevelInfo(totalScore: number): LevelInfo {
+  const xpPerLevel = 90;
+  const level = Math.max(1, Math.floor(totalScore / xpPerLevel) + 1);
+  const currentXp = totalScore % xpPerLevel;
+  const progressPct = Math.min(100, Math.round((currentXp / xpPerLevel) * 100));
+  const title =
+    level >= 10
+      ? 'Mythic Philosopher'
+      : level >= 7
+      ? 'Aura Archivist'
+      : level >= 4
+      ? 'Fragment Seeker'
+      : 'Rising Trainer';
+  return {
+    level,
+    currentXp,
+    nextLevelXp: xpPerLevel,
+    progressPct,
+    title,
+  };
+}
 
 export const AVATAR_OPTIONS: {
   id: TrainerAvatarId;

@@ -12,7 +12,10 @@ import { QuestLogModal } from './components/QuestLogModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TrialModal } from './components/TrialModal';
 import { WorldMapModal } from './components/WorldMapModal';
-import { WORLD_AREAS } from './data/worldData';
+import { StoryCutscene } from './components/StoryCutscene';
+import { MiniTaskModal, MiniTaskKind } from './components/MiniTaskModal';
+import { buildChapterStory, buildPrologueStory, ChapterStory } from './data/storyData';
+import { WORLD_AREAS, getLevelInfo } from './data/worldData';
 import { WorldScene } from './game/WorldScene';
 import { clearSave, createInitialSave, loadSave, persistSave } from './storage/saveManager';
 import {
@@ -49,6 +52,17 @@ export default function App() {
   const [showQuestLog, setShowQuestLog] = useState(false);
   const [showPause, setShowPause] = useState(false);
   const [showAppearanceModal, setShowAppearanceModal] = useState(false);
+  const [activeStory, setActiveStory] = useState<{
+    story: ChapterStory;
+    after?: () => void;
+  } | null>(null);
+  const [activeMiniTask, setActiveMiniTask] = useState<{
+    areaId: AreaId;
+    taskKind: MiniTaskKind;
+    clue: WorldClue;
+  } | null>(null);
+  const [levelUpNotice, setLevelUpNotice] = useState<{ level: number; title: string } | null>(null);
+  const prevLevelRef = useRef<number>(getLevelInfo(save.score).level);
 
   const phaserHostRef = useRef<HTMLDivElement | null>(null);
   const gameRef = useRef<Phaser.Game | null>(null);
@@ -72,6 +86,19 @@ export default function App() {
     soundEngine.configure(save.audio);
   }, [save.audio]);
 
+  // Trigger celebratory Level Up banner whenever score crosses a level threshold
+  useEffect(() => {
+    const info = getLevelInfo(save.score);
+    if (info.level > prevLevelRef.current) {
+      prevLevelRef.current = info.level;
+      setLevelUpNotice({ level: info.level, title: info.title });
+      soundEngine.playFragmentCollect();
+      const t = window.setTimeout(() => setLevelUpNotice(null), 3200);
+      return () => window.clearTimeout(t);
+    }
+    prevLevelRef.current = info.level;
+  }, [save.score]);
+
   // Switch ambient music theme smoothly
   useEffect(() => {
     if (screen === 'TITLE' || screen === 'CHARACTER_CREATE') {
@@ -90,6 +117,8 @@ export default function App() {
     Boolean(activeDialogue) ||
     Boolean(activeTrialArea) ||
     Boolean(fragmentPopup) ||
+    Boolean(activeStory) ||
+    Boolean(activeMiniTask) ||
     showMap ||
     showQuestLog ||
     showPause ||
@@ -122,12 +151,11 @@ export default function App() {
       updateSave((prev) => ({ ...prev, currentArea: areaId }));
       setNearby(null);
       sceneRef.current?.loadAreaWithTransition(areaId);
-      const area = WORLD_AREAS[areaId];
       if (!introPlayedRef.current.has(areaId) && !saveRef.current.completedAreas.includes(areaId)) {
         introPlayedRef.current.add(areaId);
-        window.setTimeout(() => {
-          setActiveDialogue({ lines: area.introDialogue });
-        }, 420);
+        setActiveStory({
+          story: buildChapterStory(areaId, saveRef.current.trainer.name),
+        });
       }
     },
     [updateSave]
@@ -142,6 +170,30 @@ export default function App() {
       onNearbyChange: (item) => setNearby(item),
       onInteractClue: (clue: WorldClue) => {
         soundEngine.unlock();
+        const curAreaId = saveRef.current.currentArea;
+        const alreadyDone = saveRef.current.inspectedClues.includes(clue.id);
+
+        const TASK_MAP: Record<string, MiniTaskKind> = {
+          lab_log_01: 'wires',
+          lab_shard_02: 'hammer_glass',
+          forest_echo_01: 'lantern_pattern',
+          forest_echo_02: 'sword_slash',
+          temple_clock_01: 'clock_calibrate',
+          temple_clock_02: 'key_wind',
+          ruins_group_a: 'clear_debris',
+          ruins_group_b: 'shield_break',
+          lake_ref_01: 'lake_wave',
+          lake_ref_02: 'torch_ignite',
+          celestial_altar_hint: 'fragment_sigils',
+        };
+
+        const mappedKind = TASK_MAP[clue.id];
+        if (mappedKind && !alreadyDone) {
+          soundEngine.playClick();
+          setActiveMiniTask({ areaId: curAreaId, taskKind: mappedKind, clue });
+          return;
+        }
+
         soundEngine.playClueFound();
         updateSave((prev) =>
           prev.inspectedClues.includes(clue.id)
@@ -149,7 +201,7 @@ export default function App() {
             : {
                 ...prev,
                 inspectedClues: [...prev.inspectedClues, clue.id],
-                score: prev.score + 20,
+                score: prev.score + 25,
               }
         );
         setActiveDialogue({ lines: clue.dialogue });
@@ -202,13 +254,14 @@ export default function App() {
     });
     gameRef.current = game;
 
-    // Trigger opening intro dialogue once on first load of area
-    const curArea = WORLD_AREAS[initial.currentArea];
+    // Trigger chapter opening cutscene once on first load of area
     if (!introPlayedRef.current.has(initial.currentArea) && !initial.completedAreas.includes(initial.currentArea)) {
       introPlayedRef.current.add(initial.currentArea);
-      window.setTimeout(() => {
-        setActiveDialogue({ lines: curArea.introDialogue });
-      }, 450);
+      if (!activeStory) {
+        setActiveStory({
+          story: buildChapterStory(initial.currentArea, initial.trainer.name),
+        });
+      }
     }
 
     return () => {
@@ -264,6 +317,15 @@ export default function App() {
     persistSave(fresh);
     setSave(fresh);
     setSavedRecord(fresh);
+    introPlayedRef.current.add('lab');
+    setActiveStory({
+      story: buildPrologueStory(trainer.name),
+      after: () => {
+        setActiveStory({
+          story: buildChapterStory('lab', trainer.name),
+        });
+      },
+    });
     setScreen('PLAYING');
   };
 
@@ -438,6 +500,7 @@ export default function App() {
       <GameHUD
         areaId={save.currentArea}
         trainer={save.trainer}
+        score={save.score}
         collectedFragments={save.collectedFragments}
         muted={save.audio.muted}
         nearby={isOverlayOpen ? null : nearby}
@@ -560,6 +623,52 @@ export default function App() {
             onSave={handleSaveAppearanceEdit}
             onCancel={() => setShowAppearanceModal(false)}
           />
+        </div>
+      )}
+
+      {activeStory && (
+        <StoryCutscene
+          story={activeStory.story}
+          onComplete={() => {
+            const after = activeStory.after;
+            setActiveStory(null);
+            soundEngine.playClick();
+            after?.();
+          }}
+        />
+      )}
+
+      {activeMiniTask && (
+        <MiniTaskModal
+          areaId={activeMiniTask.areaId}
+          taskKind={activeMiniTask.taskKind}
+          clueTitle={activeMiniTask.clue.title}
+          onComplete={() => {
+            const clue = activeMiniTask.clue;
+            setActiveMiniTask(null);
+            soundEngine.playClueFound();
+            updateSave((prev) =>
+              prev.inspectedClues.includes(clue.id)
+                ? prev
+                : {
+                    ...prev,
+                    inspectedClues: [...prev.inspectedClues, clue.id],
+                    score: prev.score + 55,
+                  }
+            );
+            setActiveDialogue({ lines: clue.dialogue });
+          }}
+          onClose={() => setActiveMiniTask(null)}
+        />
+      )}
+      {levelUpNotice && (
+        <div className="pointer-events-none fixed top-20 inset-x-0 z-50 flex justify-center px-4 animate-fade-in-up">
+          <div className="bg-slate-950/92 border-2 border-amber-300/80 rounded-xl px-5 py-3 shadow-2xl text-center backdrop-blur-md">
+            <p className="font-display text-sm sm:text-base font-bold text-amber-300">
+              Level Up! · Lv.{levelUpNotice.level}
+            </p>
+            <p className="text-xs text-slate-200 mt-0.5">{levelUpNotice.title}</p>
+          </div>
         </div>
       )}
     </div>

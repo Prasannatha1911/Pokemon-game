@@ -11,6 +11,7 @@ export type GameScreen =
 
 export type TrainerAvatarId = 'astra' | 'kael' | 'ren' | 'lyra';
 export type HairstyleId = 'spiky' | 'bob' | 'long' | 'parted';
+export type HatStyleId = 'cap' | 'beanie' | 'sunhat' | 'none';
 export type OutfitStyleId = 'ranger' | 'scholar' | 'voyager';
 export type StarterPokemonId = 'pikachu' | 'eevee' | 'charmander' | 'bulbasaur' | 'squirtle' | 'riolu';
 export type FavoritePokemonId =
@@ -29,6 +30,7 @@ export interface TrainerProfile {
   avatarId: TrainerAvatarId;
   hairstyle: HairstyleId;
   hairColor: string;
+  hatStyle: HatStyleId;
   outfitStyle: OutfitStyleId;
   outfitColor: string;
   starterId: StarterPokemonId;

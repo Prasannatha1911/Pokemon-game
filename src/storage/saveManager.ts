@@ -4,12 +4,13 @@ import { AudioSettings, SaveData, TrainerProfile } from '../types/game';
 const STORAGE_KEY = 'pokemon_last_question_save_v1';
 
 export const DEFAULT_TRAINER: TrainerProfile = {
-  name: 'Iru',
+  name: '',
   avatarId: 'astra',
   hairstyle: 'spiky',
   hairColor: '#1E293B',
-  outfitStyle: 'scholar',
-  outfitColor: '#0284C7',
+  hatStyle: 'cap',
+  outfitStyle: 'ranger',
+  outfitColor: '#B91C1C',
   starterId: 'riolu',
   favoriteId: 'lucario',
   bio: 'Curious wanderer of the Unwritten Region.',

@@ -52,10 +52,6 @@ export function TitleScreen({
 
       {/* Center hero focus */}
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 py-10 text-center max-w-3xl mx-auto">
-        <p className="text-xs md:text-sm font-medium tracking-[0.14em] text-amber-300/90 mb-3">
-          A 2.5D Philosophical Birthday RPG
-        </p>
-
         <h1
           className="font-display font-bold text-slate-50 tracking-tight leading-[1.08] mb-4 drop-shadow-lg"
           style={{ fontSize: 'clamp(2.35rem, 5.2vw, 4.25rem)', textWrap: 'balance' }}

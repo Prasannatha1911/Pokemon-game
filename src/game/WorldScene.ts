@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { AREA_ORDER, AVATAR_OPTIONS, WORLD_AREAS } from '../data/worldData';
+import { AREA_BACKGROUNDS, AREA_ORDER, SPRITE_ASSETS, WORLD_AREAS } from '../data/worldData';
 import {
   AreaConfig,
   AreaId,
@@ -110,7 +110,133 @@ export class WorldScene extends Phaser.Scene {
     this.canEnterCelestial = params.canEnterCelestial;
   }
 
+  public preload(): void {
+    (Object.keys(AREA_BACKGROUNDS) as AreaId[]).forEach((areaId) => {
+      const key = `bg_${areaId}`;
+      if (!this.textures.exists(key)) {
+        this.load.image(key, AREA_BACKGROUNDS[areaId]);
+      }
+    });
+    Object.entries(SPRITE_ASSETS).forEach(([id, url]) => {
+      const rawKey = `raw_sprite_${id}`;
+      if (!this.textures.exists(rawKey)) {
+        this.load.image(rawKey, url);
+      }
+    });
+  }
+
+  /**
+   * Removes the pure white backdrop around each anime sprite using corner-seeded
+   * flood-fill so interior white details (eyes, shirts, silver armor) remain solid.
+   */
+  private ensureCutoutTexture(id: string): string | null {
+    const outKey = `cutout_${id}`;
+    if (this.textures.exists(outKey)) return outKey;
+    const rawKey = `raw_sprite_${id}`;
+    if (!this.textures.exists(rawKey)) return null;
+
+    const src = this.textures.get(rawKey).getSourceImage() as HTMLImageElement | HTMLCanvasElement;
+    const w = src.width || 512;
+    const h = src.height || 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.drawImage(src, 0, 0, w, h);
+    const img = ctx.getImageData(0, 0, w, h);
+    const data = img.data;
+    const visited = new Uint8Array(w * h);
+    const queue = new Int32Array(w * h);
+    let head = 0;
+    let tail = 0;
+
+    const isNearWhite = (idx: number) => {
+      const p = idx * 4;
+      return data[p] > 236 && data[p + 1] > 236 && data[p + 2] > 236;
+    };
+
+    const seed = (x: number, y: number) => {
+      const idx = y * w + x;
+      if (!visited[idx] && isNearWhite(idx)) {
+        visited[idx] = 1;
+        queue[tail++] = idx;
+      }
+    };
+
+    for (let x = 0; x < w; x++) {
+      seed(x, 0);
+      seed(x, h - 1);
+    }
+    for (let y = 0; y < h; y++) {
+      seed(0, y);
+      seed(w - 1, y);
+    }
+
+    while (head < tail) {
+      const idx = queue[head++];
+      data[idx * 4 + 3] = 0;
+      const x = idx % w;
+      const y = (idx - x) / w;
+
+      if (x > 0) {
+        const n = idx - 1;
+        if (!visited[n] && isNearWhite(n)) {
+          visited[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+      if (x < w - 1) {
+        const n = idx + 1;
+        if (!visited[n] && isNearWhite(n)) {
+          visited[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+      if (y > 0) {
+        const n = idx - w;
+        if (!visited[n] && isNearWhite(n)) {
+          visited[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+      if (y < h - 1) {
+        const n = idx + w;
+        if (!visited[n] && isNearWhite(n)) {
+          visited[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+    }
+
+    // Soften 1px fringe around removed edges for clean anti-aliased blending
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const idx = y * w + x;
+        const p = idx * 4;
+        if (data[p + 3] === 0) continue;
+        const lum = (data[p] + data[p + 1] + data[p + 2]) / 3;
+        if (lum > 218) {
+          const adjClear =
+            data[(idx - 1) * 4 + 3] === 0 ||
+            data[(idx + 1) * 4 + 3] === 0 ||
+            data[(idx - w) * 4 + 3] === 0 ||
+            data[(idx + w) * 4 + 3] === 0;
+          if (adjClear) {
+            data[p + 3] = Math.round(data[p + 3] * 0.35);
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(img, 0, 0);
+    this.textures.addCanvas(outKey, canvas);
+    return outKey;
+  }
+
   public create(): void {
+    Object.keys(SPRITE_ASSETS).forEach((id) => this.ensureCutoutTexture(id));
     this.cameras.main.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     this.cursors = this.input.keyboard!.createCursorKeys();
     this.wasd = {
@@ -181,6 +307,7 @@ export class WorldScene extends Phaser.Scene {
       this.trainerProfile.outfitColor !== params.trainer.outfitColor ||
       this.trainerProfile.hairColor !== params.trainer.hairColor ||
       this.trainerProfile.hairstyle !== params.trainer.hairstyle ||
+      this.trainerProfile.hatStyle !== params.trainer.hatStyle ||
       this.trainerProfile.outfitStyle !== params.trainer.outfitStyle ||
       this.trainerProfile.avatarId !== params.trainer.avatarId ||
       this.trainerProfile.starterId !== params.trainer.starterId;
@@ -263,32 +390,41 @@ export class WorldScene extends Phaser.Scene {
     const area = WORLD_AREAS[areaId];
     this.cameras.main.setBackgroundColor(area.bgTint);
 
-    // 1. Layered 2.5D floor & environment
-    switch (areaId) {
-      case 'lab':
-        this.drawLabEnvironment();
-        break;
-      case 'forest':
-        this.drawForestEnvironment();
-        break;
-      case 'temple':
-        this.drawTempleEnvironment();
-        break;
-      case 'ruins':
-        this.drawRuinsEnvironment();
-        break;
-      case 'lake':
-        this.drawLakeEnvironment();
-        break;
-      case 'celestial':
-        this.drawCelestialEnvironment();
-        break;
+    // 1. Hand-painted 2D RPG sanctuary backdrop + subtle live atmospheric overlays
+    const bgKey = `bg_${areaId}`;
+    if (this.textures.exists(bgKey)) {
+      const mapImg = this.add.image(WORLD_WIDTH / 2, WORLD_HEIGHT / 2, bgKey).setDepth(-700);
+      const tex = this.textures.get(bgKey).getSourceImage() as { width: number; height: number };
+      const scale = Math.max(WORLD_WIDTH / (tex.width || 1280), WORLD_HEIGHT / (tex.height || 720));
+      mapImg.setScale(scale);
+
+      // Gentle vignette scrim so interactive clues, player, and legendaries pop crisply
+      const scrim = this.add.graphics().setDepth(-650);
+      scrim.fillStyle(0x050914, 0.24);
+      scrim.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+      scrim.lineStyle(3, hexToNum(area.accentColor), 0.28);
+      scrim.strokeRoundedRect(24, 24, WORLD_WIDTH - 48, WORLD_HEIGHT - 48, 22);
     }
+
+    // Subtle live environmental effects layered over the painting
+    this.addAnimatedAtmosphere(areaId, area.accentColor);
 
     // 2. Clues & interactive objects
     area.clues.forEach((clue) => {
       this.createClueNode(clue, area);
     });
+
+    // Subtle glowing guiding floor runes connecting spawn -> clues -> legendary
+    const trail = this.add.graphics().setDepth(-200);
+    trail.lineStyle(2, hexToNum(area.accentColor), 0.24);
+    let prevX = area.spawnX;
+    let prevY = area.spawnY;
+    area.clues.forEach((clue) => {
+      trail.lineBetween(prevX, prevY, clue.x, clue.y);
+      prevX = clue.x;
+      prevY = clue.y;
+    });
+    trail.lineBetween(prevX, prevY, area.legendaryX, area.legendaryY);
 
     // 3. Portal to next area (or Celestial Temple when unlocked)
     this.createPortalIfAvailable(areaId);
@@ -333,6 +469,95 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.setZoom(this.getBaseZoom());
     this.cameras.main.startFollow(this.playerContainer, true, 0.09, 0.09);
     this.cameras.main.centerOn(area.spawnX + 100, area.spawnY - 80);
+  }
+
+  private addAnimatedAtmosphere(areaId: AreaId, accentHex: string): void {
+    const col = hexToNum(accentHex);
+
+    if (areaId === 'temple' || areaId === 'celestial') {
+      // Rotating golden astrolabe ring overlaying the temple floor / altar
+      const cx = areaId === 'temple' ? 540 : 520;
+      const cy = areaId === 'temple' ? 430 : 285;
+      const ring = this.add.container(cx, cy).setDepth(-300);
+      const rg = this.add.graphics();
+      rg.lineStyle(2.5, areaId === 'celestial' ? 0xfbbf24 : 0x93c5fd, 0.42);
+      rg.strokeCircle(0, 0, areaId === 'celestial' ? 145 : 175);
+      rg.lineStyle(1.5, 0xfde68a, 0.35);
+      rg.strokeCircle(0, 0, areaId === 'celestial' ? 180 : 138);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        rg.fillStyle(0xfef08a, 0.7);
+        rg.fillCircle(Math.cos(a) * (areaId === 'celestial' ? 180 : 175), Math.sin(a) * (areaId === 'celestial' ? 180 : 175), 4);
+      }
+      ring.add(rg);
+      this.animatedObjects.push({ obj: ring, type: 'spin', baseX: cx, baseY: cy, phase: 0 });
+    }
+
+    if (areaId === 'lake') {
+      // Soft pulsing mirror ripples
+      for (let i = 0; i < 3; i++) {
+        const rx = 280 + i * 240;
+        const ry = 370 + (i % 2) * 140;
+        const r = this.add.graphics().setDepth(-320);
+        r.lineStyle(1.5, 0xfbcfe8, 0.42);
+        r.strokeEllipse(0, 0, 110 + i * 20, 38 + i * 6);
+        r.setPosition(rx, ry);
+        this.animatedObjects.push({ obj: r, type: 'pulse', baseX: rx, baseY: ry, phase: i * 1.4 });
+      }
+    }
+
+    if (areaId === 'forest') {
+      // Drifting translucent illusion orbs
+      [
+        { x: 420, y: 390 },
+        { x: 640, y: 360 },
+      ].forEach((m, i) => {
+        const g = this.add.graphics().setDepth(m.y);
+        g.fillStyle(0x34d399, 0.28);
+        g.fillCircle(0, 0, 18);
+        g.lineStyle(1.5, 0xa7f3d0, 0.75);
+        g.strokeCircle(0, 0, 18);
+        g.setPosition(m.x, m.y);
+        this.animatedObjects.push({ obj: g, type: 'illusion', baseX: m.x, baseY: m.y, phase: i * 2.1 });
+      });
+    }
+
+    if (areaId === 'ruins') {
+      // Rescue group visual markers aligned nicely over left & right ruins
+      const ga = this.add.container(240, 385).setDepth(375);
+      const gag = this.add.graphics();
+      gag.fillStyle(0x020617, 0.42);
+      gag.fillEllipse(0, 22, 92, 22);
+      [
+        { x: -20, y: 4, c: 0xd9a066 },
+        { x: 2, y: 10, c: 0xfde047 },
+        { x: 22, y: 2, c: 0x60a5fa },
+      ].forEach((m) => {
+        gag.fillStyle(m.c, 1);
+        gag.fillCircle(m.x, m.y, 11);
+        gag.fillStyle(0x0f172a, 1);
+        gag.fillCircle(m.x - 3, m.y - 2, 1.8);
+        gag.fillCircle(m.x + 3, m.y - 2, 1.8);
+      });
+      ga.add(gag);
+      this.animatedObjects.push({ obj: ga, type: 'floatSlow', baseX: 240, baseY: 385, phase: 0 });
+
+      const gb = this.add.container(800, 385).setDepth(375);
+      const gbg = this.add.graphics();
+      gbg.fillStyle(0x60a5fa, 0.25);
+      gbg.fillCircle(0, -6, 36);
+      gbg.fillStyle(0x93c5fd, 0.85);
+      gbg.fillCircle(0, -6, 14);
+      gbg.lineStyle(2, 0xfef3c7, 0.9);
+      gbg.strokeCircle(0, -6, 20);
+      gb.add(gbg);
+      this.animatedObjects.push({ obj: gb, type: 'pulse', baseX: 800, baseY: 385, phase: 1.1 });
+    }
+
+    // Soft ambient glowing veil ring near the legendary
+    const aura = this.add.graphics().setDepth(-260);
+    aura.fillStyle(col, 0.14);
+    aura.fillEllipse(WORLD_AREAS[areaId].legendaryX, WORLD_AREAS[areaId].legendaryY + 26, 150, 52);
   }
 
   private drawIsoTileGrid(
@@ -739,31 +964,39 @@ export class WorldScene extends Phaser.Scene {
     const g = this.add.graphics();
     const col = discovered ? 0x94a3b8 : hexToNum(area.accentColor);
 
-    // Shadow
-    g.fillStyle(0x020617, 0.42);
-    g.fillEllipse(0, 18, 44, 14);
+    // Soft ground shadow + glowing rune circle
+    g.fillStyle(0x020617, 0.45);
+    g.fillEllipse(0, 18, 48, 15);
+    g.fillStyle(col, discovered ? 0.12 : 0.24);
+    g.fillEllipse(0, 14, 58, 22);
+    g.lineStyle(1.8, col, discovered ? 0.4 : 0.85);
+    g.strokeEllipse(0, 14, 42, 16);
 
-    // Pedestal / glowing object
-    g.fillStyle(0x1e293b, 0.95);
-    g.lineStyle(2, col, 0.9);
-    g.fillRoundedRect(-18, -14, 36, 30, 8);
-    g.strokeRoundedRect(-18, -14, 36, 30, 8);
-
-    // Glowing orb / symbol on top
-    g.fillStyle(col, discovered ? 0.45 : 0.9);
-    g.fillCircle(0, -2, 7);
+    // Sleek floating crystal diamond beacon instead of a flat square box
+    const crystal = this.add.graphics();
+    crystal.fillStyle(col, discovered ? 0.55 : 0.95);
+    crystal.fillTriangle(0, -24, 13, -4, -13, -4);
+    crystal.fillStyle(0xffffff, discovered ? 0.3 : 0.65);
+    crystal.fillTriangle(0, -24, 5, -4, -13, -4);
+    crystal.fillStyle(col, discovered ? 0.4 : 0.8);
+    crystal.fillTriangle(0, 10, 13, -4, -13, -4);
+    crystal.lineStyle(1.5, 0xfef9c3, discovered ? 0.4 : 0.9);
+    crystal.strokeTriangle(0, -24, 13, -4, -13, -4);
 
     const tag = this.add
-      .text(0, -32, discovered ? '✓' : '?', {
+      .text(0, -40, discovered ? '✓' : '!', {
         fontFamily: 'Plus Jakarta Sans, sans-serif',
         fontSize: '13px',
         fontStyle: 'bold',
         color: discovered ? '#CBD5E1' : '#FEF3C7',
+        backgroundColor: 'rgba(15,23,42,0.72)',
+        padding: { x: 5, y: 1 },
       })
       .setOrigin(0.5);
 
-    c.add([g, tag]);
-    this.animatedObjects.push({ obj: tag, type: 'float', baseX: 0, baseY: -32, phase: clue.x * 0.02 });
+    c.add([g, crystal, tag]);
+    this.animatedObjects.push({ obj: crystal, type: 'float', baseX: 0, baseY: 0, phase: clue.x * 0.02 });
+    this.animatedObjects.push({ obj: tag, type: 'float', baseX: 0, baseY: -40, phase: clue.x * 0.02 });
 
     this.interactables.push({
       id: clue.id,
@@ -771,7 +1004,7 @@ export class WorldScene extends Phaser.Scene {
       kind: 'clue',
       x: clue.x,
       y: clue.y,
-      radius: 74,
+      radius: 78,
       clue,
     });
   }
@@ -832,202 +1065,101 @@ export class WorldScene extends Phaser.Scene {
     const aura = this.add.graphics();
     const col = hexToNum(accentHex);
 
-    // Ground shadow
-    aura.fillStyle(0x020617, 0.45);
-    aura.fillEllipse(0, 38, 86, 24);
-    // Glowing presence ring
-    aura.fillStyle(col, 0.2);
-    aura.fillCircle(0, -4, 48);
-    aura.lineStyle(2, col, 0.65);
-    aura.strokeEllipse(0, 36, 98, 30);
+    // Ground shadow + glowing sanctuary ring
+    aura.fillStyle(0x020617, 0.5);
+    aura.fillEllipse(0, 44, 108, 28);
+    aura.fillStyle(col, 0.16);
+    aura.fillEllipse(0, 42, 134, 38);
+    aura.lineStyle(2, col, 0.72);
+    aura.strokeEllipse(0, 42, 118, 32);
 
-    const body = this.add.graphics();
-    if (legendaryId === 'mewtwo') {
-      body.fillStyle(0xe2e8f0, 1);
-      body.fillEllipse(0, 4, 34, 46);
-      body.fillCircle(0, -24, 18);
-      // Ears
-      body.fillTriangle(-14, -36, -6, -50, -2, -32);
-      body.fillTriangle(14, -36, 6, -50, 2, -32);
-      // Purple tail
-      body.lineStyle(10, 0x9333ea, 1);
-      body.beginPath();
-      body.arc(18, 12, 22, 0.4, 2.2, true);
-      body.strokePath();
-      body.fillStyle(0x7c3aed, 1);
-      body.fillEllipse(0, 18, 22, 16);
-      // Eyes
-      body.fillStyle(0xa855f7, 1);
-      body.fillEllipse(-6, -24, 6, 4);
-      body.fillEllipse(6, -24, 6, 4);
-    } else if (legendaryId === 'zoroark') {
-      body.fillStyle(0x1f2937, 1);
-      body.fillEllipse(0, 4, 36, 42);
-      body.fillCircle(0, -20, 17);
-      // Flowing crimson mane
-      body.fillStyle(0xdc2626, 1);
-      body.fillTriangle(-16, -28, 0, -56, 22, -24);
-      body.fillTriangle(-24, -10, -4, -36, 10, -10);
-      body.fillCircle(24, -14, 14);
-      body.fillStyle(0x38bdf8, 1);
-      body.fillCircle(30, -10, 5);
-      // Eyes
-      body.fillStyle(0x22d3ee, 1);
-      body.fillEllipse(-6, -20, 6, 3.5);
-      body.fillEllipse(6, -20, 6, 3.5);
-    } else if (legendaryId === 'dialga') {
-      body.fillStyle(0x1e3a8a, 1);
-      body.fillEllipse(0, 4, 52, 46);
-      body.fillRoundedRect(-18, -42, 26, 44, 10);
-      // Steel plates & diamond crest
-      body.fillStyle(0xcbd5e1, 1);
-      body.fillRoundedRect(-22, -6, 44, 14, 6);
-      body.fillStyle(0x60a5fa, 1);
-      body.fillTriangle(0, -14, 9, 0, -9, 0);
-      body.fillStyle(0x93c5fd, 1);
-      body.fillTriangle(-6, -42, -16, -60, 4, -46);
-      body.fillStyle(0xef4444, 1);
-      body.fillCircle(-10, -32, 3.5);
-      body.fillCircle(0, -32, 3.5);
-    } else if (legendaryId === 'lucario') {
-      body.fillStyle(0x2563eb, 1);
-      body.fillEllipse(0, 4, 34, 42);
-      body.fillCircle(0, -24, 16);
-      // Jackal ears
-      body.fillTriangle(-12, -36, -6, -56, -2, -34);
-      body.fillTriangle(12, -36, 6, -56, 2, -34);
-      // Cream chest fur & dark mask
-      body.fillStyle(0xfef3c7, 1);
-      body.fillEllipse(0, 6, 20, 22);
-      body.fillStyle(0x0f172a, 1);
-      body.fillRoundedRect(-14, -29, 28, 10, 4);
-      body.fillStyle(0xef4444, 1);
-      body.fillCircle(-6, -24, 3);
-      body.fillCircle(6, -24, 3);
-    } else if (legendaryId === 'psyduck') {
-      body.fillStyle(0xfbbf24, 1);
-      body.fillEllipse(0, 8, 36, 36);
-      body.fillCircle(0, -18, 19);
-      // Duck hairs
-      body.lineStyle(2.5, 0x0f172a, 1);
-      body.lineBetween(0, -37, -5, -45);
-      body.lineBetween(0, -37, 0, -47);
-      body.lineBetween(0, -37, 5, -45);
-      // Bill
-      body.fillStyle(0xfef3c7, 1);
-      body.fillEllipse(0, -10, 22, 12);
-      // Wide eyes
-      body.fillStyle(0xffffff, 1);
-      body.fillCircle(-7, -21, 5.5);
-      body.fillCircle(7, -21, 5.5);
-      body.fillStyle(0x0f172a, 1);
-      body.fillCircle(-7, -21, 2);
-      body.fillCircle(7, -21, 2);
+    const cutoutKey = this.ensureCutoutTexture(legendaryId);
+    let bodyObj: Phaser.GameObjects.GameObject;
+    if (cutoutKey) {
+      const sprite = this.add.image(0, -20, cutoutKey);
+      const targetH = legendaryId === 'dialga' ? 156 : legendaryId === 'psyduck' ? 120 : 148;
+      sprite.setScale(targetH / (sprite.height || 512));
+      bodyObj = sprite;
     } else {
-      // Arceus
-      body.fillStyle(0xfbbf24, 1);
-      body.lineStyle(4, 0xfef08a, 1);
-      body.strokeEllipse(0, -8, 74, 36);
-      body.fillStyle(0xf8fafc, 1);
-      body.fillEllipse(0, 2, 34, 48);
-      body.fillCircle(0, -28, 16);
-      body.fillStyle(0x334155, 1);
-      body.fillEllipse(0, 6, 22, 12);
-      body.fillStyle(0x10b981, 1);
-      body.fillCircle(-5, -28, 3);
-      body.fillCircle(5, -28, 3);
-      body.fillStyle(0xfbbf24, 1);
-      body.fillCircle(0, -52, 6);
+      // Arceus golden celestial crest
+      const g = this.add.graphics();
+      g.fillStyle(0xfbbf24, 0.25);
+      g.fillCircle(0, -18, 56);
+      g.lineStyle(4, 0xfef08a, 1);
+      g.strokeEllipse(0, -16, 86, 40);
+      g.fillStyle(0xf8fafc, 1);
+      g.fillEllipse(0, -6, 36, 54);
+      g.fillCircle(0, -40, 18);
+      g.fillStyle(0x10b981, 1);
+      g.fillCircle(-6, -40, 3);
+      g.fillCircle(6, -40, 3);
+      g.fillStyle(0xfbbf24, 1);
+      g.fillCircle(0, -66, 6);
+      bodyObj = g;
     }
 
     const nameTag = this.add
-      .text(0, -68, WORLD_AREAS[this.currentAreaId].legendaryName, {
+      .text(0, -108, WORLD_AREAS[this.currentAreaId].legendaryName, {
         fontFamily: 'Cinzel, serif',
-        fontSize: '13px',
+        fontSize: '14px',
         fontStyle: 'bold',
         color: '#FEF3C7',
-        backgroundColor: 'rgba(15,23,42,0.75)',
-        padding: { x: 8, y: 2 },
+        backgroundColor: 'rgba(15,23,42,0.82)',
+        padding: { x: 9, y: 3 },
       })
       .setOrigin(0.5);
 
-    c.add([aura, body, nameTag]);
-    this.animatedObjects.push({ obj: body, type: 'floatSlow', baseX: 0, baseY: 0, phase: 0 });
+    c.add([aura, bodyObj, nameTag]);
+    this.animatedObjects.push({
+      obj: bodyObj,
+      type: 'floatSlow',
+      baseX: 0,
+      baseY: cutoutKey ? -20 : 0,
+      phase: 0,
+    });
     return c;
   }
 
   private createPlayerAndCompanion(px: number, py: number, cx: number, cy: number): void {
-    const avatarMeta = AVATAR_OPTIONS.find((a) => a.id === this.trainerProfile.avatarId) || AVATAR_OPTIONS[0];
-    const skin = hexToNum(avatarMeta.skinTone);
-    const hair = hexToNum(this.trainerProfile.hairColor);
-    const outfit = hexToNum(this.trainerProfile.outfitColor);
-
     this.playerContainer = this.add.container(px, py).setDepth(py);
     const shadow = this.add.graphics();
-    shadow.fillStyle(0x020617, 0.48);
-    shadow.fillEllipse(0, 22, 38, 13);
+    shadow.fillStyle(0x020617, 0.52);
+    shadow.fillEllipse(0, 30, 56, 17);
 
-    const sprite = this.add.graphics();
-    // Legs
-    sprite.fillStyle(0x1e293b, 1);
-    sprite.fillRoundedRect(-9, 6, 7, 16, 3);
-    sprite.fillRoundedRect(2, 6, 7, 16, 3);
-    // Outfit torso
-    sprite.fillStyle(outfit, 1);
-    sprite.fillRoundedRect(-12, -16, 24, 24, 7);
-    if (this.trainerProfile.outfitStyle === 'scholar') {
-      sprite.fillStyle(0xfef3c7, 0.8);
-      sprite.fillRect(-3, -15, 6, 20);
-    } else if (this.trainerProfile.outfitStyle === 'ranger') {
-      sprite.fillStyle(0xf59e0b, 1);
-      sprite.fillRoundedRect(-13, -16, 26, 6, 3);
-    }
-    // Head
-    sprite.fillStyle(skin, 1);
-    sprite.fillCircle(0, -28, 13);
-    // Eyes
-    sprite.fillStyle(0x0f172a, 1);
-    sprite.fillCircle(-4, -27, 2);
-    sprite.fillCircle(4, -27, 2);
-    // Hair
-    sprite.fillStyle(hair, 1);
-    sprite.fillEllipse(0, -36, 28, 14);
-    if (this.trainerProfile.hairstyle === 'spiky') {
-      sprite.fillTriangle(-10, -40, -4, -50, 2, -38);
-      sprite.fillTriangle(2, -40, 10, -49, 12, -36);
-    } else if (this.trainerProfile.hairstyle === 'long') {
-      sprite.fillRoundedRect(-14, -34, 6, 22, 3);
-      sprite.fillRoundedRect(8, -34, 6, 22, 3);
-    } else if (this.trainerProfile.hairstyle === 'bob') {
-      sprite.fillRoundedRect(-14, -34, 6, 13, 3);
-      sprite.fillRoundedRect(8, -34, 6, 13, 3);
+    const trainerCutout = this.ensureCutoutTexture('trainer');
+    if (trainerCutout) {
+      const sprite = this.add.image(0, -18, trainerCutout);
+      sprite.setScale(106 / (sprite.height || 512));
+      this.playerContainer.add([shadow, sprite]);
+    } else {
+      const fallback = this.add.graphics();
+      fallback.fillStyle(0x2563eb, 1);
+      fallback.fillRoundedRect(-12, -16, 24, 24, 7);
+      this.playerContainer.add([shadow, fallback]);
     }
 
-    this.playerContainer.add([shadow, sprite]);
-
-    // Companion starter Pokémon following smoothly
+    // Companion glowing aura orb following smoothly beside the trainer
     this.companionContainer = this.add.container(cx, cy).setDepth(cy);
     const cs = this.add.graphics();
-    cs.fillStyle(0x020617, 0.36);
-    cs.fillEllipse(0, 13, 24, 9);
-
+    cs.fillStyle(0x020617, 0.35);
+    cs.fillEllipse(0, 18, 30, 10);
     const starterColors: Record<string, number> = {
       pikachu: 0xfacc15,
-      eevee: 0xc28b56,
+      eevee: 0xd9a066,
       charmander: 0xf97316,
       bulbasaur: 0x22c55e,
       squirtle: 0x38bdf8,
       riolu: 0x60a5fa,
     };
     const scol = starterColors[this.trainerProfile.starterId] || 0xfacc15;
-    cs.fillStyle(scol, 1);
-    cs.fillCircle(0, 2, 11);
-    cs.fillTriangle(-8, -4, -10, -16, -2, -8);
-    cs.fillTriangle(8, -4, 10, -16, 2, -8);
-    cs.fillStyle(0x0f172a, 1);
-    cs.fillCircle(-3.5, 1, 1.8);
-    cs.fillCircle(3.5, 1, 1.8);
+    cs.fillStyle(scol, 0.25);
+    cs.fillCircle(0, -6, 18);
+    cs.fillStyle(scol, 0.92);
+    cs.fillCircle(0, -6, 9);
+    cs.fillStyle(0xffffff, 0.85);
+    cs.fillCircle(-3, -9, 3);
     this.companionContainer.add(cs);
+    this.animatedObjects.push({ obj: cs, type: 'floatSlow', baseX: 0, baseY: 0, phase: 0.7 });
   }
 
   private spawnAmbientParticles(areaId: AreaId, accentHex: string): void {

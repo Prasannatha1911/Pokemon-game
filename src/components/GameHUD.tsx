@@ -9,13 +9,14 @@ import {
   VolumeX,
   Hand,
 } from 'lucide-react';
-import { FRAGMENT_META, FRAGMENT_ORDER, WORLD_AREAS } from '../data/worldData';
+import { FRAGMENT_META, FRAGMENT_ORDER, WORLD_AREAS, getLevelInfo } from '../data/worldData';
 import { AreaId, FragmentId, NearbyInteractable, TrainerProfile } from '../types/game';
 import { TrainerAvatarSvg } from './TrainerAvatarSvg';
 
 interface GameHUDProps {
   areaId: AreaId;
   trainer: TrainerProfile;
+  score: number;
   collectedFragments: FragmentId[];
   muted: boolean;
   nearby: NearbyInteractable | null;
@@ -33,6 +34,7 @@ interface GameHUDProps {
 export function GameHUD({
   areaId,
   trainer,
+  score,
   collectedFragments,
   muted,
   nearby,
@@ -47,6 +49,7 @@ export function GameHUD({
   onJoystickMove,
 }: GameHUDProps) {
   const area = WORLD_AREAS[areaId];
+  const levelInfo = getLevelInfo(score);
   const stickBaseRef = useRef<HTMLDivElement | null>(null);
   const [stickOffset, setStickOffset] = useState({ x: 0, y: 0 });
   const draggingRef = useRef(false);
@@ -115,6 +118,21 @@ export function GameHUD({
               })}
               <span className="text-[10px] sm:text-[11px] text-slate-400 ml-0.5 tabular-nums">
                 {collectedFragments.length}/5
+              </span>
+            </div>
+            {/* Level & XP Bar */}
+            <div className="flex items-center gap-2 mt-1.5">
+              <span className="text-[10px] font-bold text-amber-300 tabular-nums whitespace-nowrap">
+                Lv.{levelInfo.level}
+              </span>
+              <div className="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden min-w-[60px]">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-400 to-yellow-200 transition-all duration-300"
+                  style={{ width: `${levelInfo.progressPct}%` }}
+                />
+              </div>
+              <span className="text-[9px] text-slate-400 tabular-nums hidden sm:inline whitespace-nowrap">
+                {levelInfo.currentXp}/{levelInfo.nextLevelXp} XP
               </span>
             </div>
           </div>
