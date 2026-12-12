@@ -1,0 +1,6 @@
+{
+  "name": "Pokémon: The Last Question",
+  "description": "A 2.5D interactive philosophical RPG birthday adventure set in the Unwritten Region.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
